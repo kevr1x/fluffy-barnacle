@@ -1,54 +1,3 @@
-name: Build Android APK
-
-on:
-  push:
-    branches: [ main, master, glavnaya ]
-  workflow_dispatch:
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4.0.4
-        with:
-          packages: 'platform-tools'
-
-      - name: Install Android platform and build-tools
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Install npm dependencies
-        run: npm install
-
-      - name: Prepare www folder
-        run: |
-          mkdir -p www
-          for f in index.html color-cards.html battleship.html capacitor.config.json tailwind.css manifest.json sw.js icon.png icon-fg.png JetBrainsMono-Regular.ttf JetBrainsMono-Bold.ttf; do
-            if [ -f "$f" ]; then
-              cp "$f" www/
-            fi
-          done
-
-      - name: Add Android platform
-        run: npx cap add android
-
       - name: Apply clean app icons and dark background
         run: |
           python3 - <<'EOF'
@@ -86,10 +35,8 @@ jobs:
               os.makedirs(out_dir, exist_ok=True)
               if icon_src and has_pil:
                   src_im = Image.open(icon_src).convert("RGBA")
-                  fitted = ImageOps.contain(src_im, (px, px), Image.Resampling.LANCZOS)
-                  canvas = Image.new("RGBA", (px, px), dark_bg)
-                  canvas.paste(fitted, ((px - fitted.width) // 2, (px - fitted.height) // 2), fitted)
-                  rgb_im = canvas.convert("RGB")
+                  fitted = ImageOps.fit(src_im, (px, px), Image.Resampling.LANCZOS)
+                  rgb_im = fitted.convert("RGB")
                   rgb_im.save(os.path.join(out_dir, "ic_launcher.png"))
                   rgb_im.save(os.path.join(out_dir, "ic_launcher_round.png"))
               elif icon_src:
@@ -101,7 +48,10 @@ jobs:
               os.makedirs(out_dir, exist_ok=True)
               if fg_src and has_pil:
                   src_fg = Image.open(fg_src).convert("RGBA")
-                  safe_px = int(px * 0.66)
+                  bbox = src_fg.getbbox()
+                  if bbox:
+                      src_fg = src_fg.crop(bbox)
+                  safe_px = int(px * 0.76)
                   fitted_fg = ImageOps.contain(src_fg, (safe_px, safe_px), Image.Resampling.LANCZOS)
                   fg_canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
                   fg_canvas.paste(fitted_fg, ((px - fitted_fg.width) // 2, (px - fitted_fg.height) // 2), fitted_fg)
@@ -109,32 +59,15 @@ jobs:
               elif fg_src:
                   shutil.copyfile(fg_src, os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          # Перезаписываем цвет фона адаптивной иконки на тёмный #09090b
           values_dir = os.path.join(res_root, "values")
           os.makedirs(values_dir, exist_ok=True)
-          bg_xml_path = os.path.join(values_dir, "ic_launcher_background.xml")
-          with open(bg_xml_path, "w", encoding="utf-8") as f:
+          with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
               f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#09090b</color>\n</resources>\n')
 
-          # Если адаптивная иконка ссылается на drawable/ic_launcher_background, тоже задаём #09090b
           drawable_dir = os.path.join(res_root, "drawable")
           os.makedirs(drawable_dir, exist_ok=True)
           with open(os.path.join(drawable_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
               f.write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n    <solid android:color="#09090b" />\n</shape>\n')
 
-          print("Icons and dark background applied")
+          print("Icons updated without extra inner frame")
           EOF
-
-      - name: Sync Capacitor
-        run: npx cap sync android
-
-      - name: Build debug APK
-        run: |
-          chmod +x android/gradlew
-          (cd android && ./gradlew assembleDebug)
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: app-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
