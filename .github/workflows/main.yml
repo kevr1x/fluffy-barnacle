@@ -1,3 +1,54 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master, glavnaya ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android platform and build-tools
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Prepare www folder
+        run: |
+          mkdir -p www
+          for f in index.html color-cards.html battleship.html capacitor.config.json tailwind.css manifest.json sw.js icon.png icon-fg.png JetBrainsMono-Regular.ttf JetBrainsMono-Bold.ttf; do
+            if [ -f "$f" ]; then
+              cp "$f" www/
+            fi
+          done
+
+      - name: Add Android platform
+        run: npx cap add android
+
       - name: Apply clean app icons and dark background
         run: |
           python3 - <<'EOF'
@@ -27,8 +78,6 @@
               has_pil = True
           except ImportError:
               has_pil = False
-
-          dark_bg = (9, 9, 11, 255)
 
           for folder, px in sizes.items():
               out_dir = os.path.join(res_root, folder)
@@ -71,3 +120,17 @@
 
           print("Icons updated without extra inner frame")
           EOF
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build debug APK
+        run: |
+          chmod +x android/gradlew
+          (cd android && ./gradlew assembleDebug)
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
