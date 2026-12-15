@@ -49,10 +49,10 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Apply app icons
+      - name: Apply clean adaptive app icons
         run: |
           python3 - <<'EOF'
-          import os, shutil, glob
+          import os, shutil
 
           res_root = "android/app/src/main/res"
           sizes = {
@@ -70,39 +70,50 @@ jobs:
               "mipmap-xxxhdpi": 432,
           }
 
-          has_pil = False
+          icon_src = "icon.png" if os.path.exists("icon.png") else None
+          fg_src = "icon-fg.png" if os.path.exists("icon-fg.png") else icon_src
+
           try:
-              from PIL import Image
+              from PIL import Image, ImageOps
               has_pil = True
           except ImportError:
               has_pil = False
 
-          icon_src = "icon.png" if os.path.exists("icon.png") else None
-          fg_src = "icon-fg.png" if os.path.exists("icon-fg.png") else icon_src
+          bg_color = (9, 9, 11, 255)
 
           for folder, px in sizes.items():
               out_dir = os.path.join(res_root, folder)
               os.makedirs(out_dir, exist_ok=True)
-              if icon_src:
-                  if has_pil:
-                      im = Image.open(icon_src).convert("RGBA").resize((px, px), Image.Resampling.LANCZOS)
-                      im.save(os.path.join(out_dir, "ic_launcher.png"))
-                      im.save(os.path.join(out_dir, "ic_launcher_round.png"))
-                  else:
-                      shutil.copyfile(icon_src, os.path.join(out_dir, "ic_launcher.png"))
-                      shutil.copyfile(icon_src, os.path.join(out_dir, "ic_launcher_round.png"))
+              if icon_src and has_pil:
+                  src_im = Image.open(icon_src).convert("RGBA")
+                  # Делаем ровный квадрат без белых краёв и с аккуратным отступом
+                  pad = max(1, int(px * 0.08))
+                  inner_px = px - pad * 2
+                  fitted = ImageOps.contain(src_im, (inner_px, inner_px), Image.Resampling.LANCZOS)
+                  canvas = Image.new("RGBA", (px, px), bg_color)
+                  canvas.paste(fitted, ((px - fitted.width) // 2, (px - fitted.height) // 2), fitted)
+                  rgb_im = canvas.convert("RGB")
+                  rgb_im.save(os.path.join(out_dir, "ic_launcher.png"))
+                  rgb_im.save(os.path.join(out_dir, "ic_launcher_round.png"))
+              elif icon_src:
+                  shutil.copyfile(icon_src, os.path.join(out_dir, "ic_launcher.png"))
+                  shutil.copyfile(icon_src, os.path.join(out_dir, "ic_launcher_round.png"))
 
           for folder, px in fg_sizes.items():
               out_dir = os.path.join(res_root, folder)
               os.makedirs(out_dir, exist_ok=True)
-              if fg_src:
-                  if has_pil:
-                      im = Image.open(fg_src).convert("RGBA").resize((px, px), Image.Resampling.LANCZOS)
-                      im.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
-                  else:
-                      shutil.copyfile(fg_src, os.path.join(out_dir, "ic_launcher_foreground.png"))
+              if fg_src and has_pil:
+                  src_fg = Image.open(fg_src).convert("RGBA")
+                  # Безопасная зона адаптивной иконки (~66% от 108dp), чтобы края не резались лаунчером
+                  safe_px = int(px * 0.66)
+                  fitted_fg = ImageOps.contain(src_fg, (safe_px, safe_px), Image.Resampling.LANCZOS)
+                  fg_canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
+                  fg_canvas.paste(fitted_fg, ((px - fitted_fg.width) // 2, (px - fitted_fg.height) // 2), fitted_fg)
+                  fg_canvas.save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+              elif fg_src:
+                  shutil.copyfile(fg_src, os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          print("Icons applied successfully")
+          print("Clean adaptive icons applied")
           EOF
 
       - name: Sync Capacitor
