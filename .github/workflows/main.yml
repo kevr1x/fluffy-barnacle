@@ -49,7 +49,7 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Apply clean adaptive app icons
+      - name: Apply clean app icons and dark background
         run: |
           python3 - <<'EOF'
           import os, shutil
@@ -79,18 +79,15 @@ jobs:
           except ImportError:
               has_pil = False
 
-          bg_color = (9, 9, 11, 255)
+          dark_bg = (9, 9, 11, 255)
 
           for folder, px in sizes.items():
               out_dir = os.path.join(res_root, folder)
               os.makedirs(out_dir, exist_ok=True)
               if icon_src and has_pil:
                   src_im = Image.open(icon_src).convert("RGBA")
-                  # Делаем ровный квадрат без белых краёв и с аккуратным отступом
-                  pad = max(1, int(px * 0.08))
-                  inner_px = px - pad * 2
-                  fitted = ImageOps.contain(src_im, (inner_px, inner_px), Image.Resampling.LANCZOS)
-                  canvas = Image.new("RGBA", (px, px), bg_color)
+                  fitted = ImageOps.contain(src_im, (px, px), Image.Resampling.LANCZOS)
+                  canvas = Image.new("RGBA", (px, px), dark_bg)
                   canvas.paste(fitted, ((px - fitted.width) // 2, (px - fitted.height) // 2), fitted)
                   rgb_im = canvas.convert("RGB")
                   rgb_im.save(os.path.join(out_dir, "ic_launcher.png"))
@@ -104,7 +101,6 @@ jobs:
               os.makedirs(out_dir, exist_ok=True)
               if fg_src and has_pil:
                   src_fg = Image.open(fg_src).convert("RGBA")
-                  # Безопасная зона адаптивной иконки (~66% от 108dp), чтобы края не резались лаунчером
                   safe_px = int(px * 0.66)
                   fitted_fg = ImageOps.contain(src_fg, (safe_px, safe_px), Image.Resampling.LANCZOS)
                   fg_canvas = Image.new("RGBA", (px, px), (0, 0, 0, 0))
@@ -113,7 +109,20 @@ jobs:
               elif fg_src:
                   shutil.copyfile(fg_src, os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          print("Clean adaptive icons applied")
+          # Перезаписываем цвет фона адаптивной иконки на тёмный #09090b
+          values_dir = os.path.join(res_root, "values")
+          os.makedirs(values_dir, exist_ok=True)
+          bg_xml_path = os.path.join(values_dir, "ic_launcher_background.xml")
+          with open(bg_xml_path, "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#09090b</color>\n</resources>\n')
+
+          # Если адаптивная иконка ссылается на drawable/ic_launcher_background, тоже задаём #09090b
+          drawable_dir = os.path.join(res_root, "drawable")
+          os.makedirs(drawable_dir, exist_ok=True)
+          with open(os.path.join(drawable_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n    <solid android:color="#09090b" />\n</shape>\n')
+
+          print("Icons and dark background applied")
           EOF
 
       - name: Sync Capacitor
